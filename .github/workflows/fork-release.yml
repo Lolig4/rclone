@@ -188,6 +188,6 @@ jobs:
 
           There are no builds for macOS. The packages and checksums are not signed. Please don't report problems with this build to the rclone project.
           EOF
-          gh release create "$TAG" --draft --prerelease --verify-tag --title "rclone $TAG" --notes-file notes.md
+          gh release create "$TAG" --draft --verify-tag --title "rclone $TAG" --notes-file notes.md
           gh release upload "$TAG" build/*
-          gh release edit "$TAG" --draft=false
+          gh release edit "$TAG" --draft=false --latest

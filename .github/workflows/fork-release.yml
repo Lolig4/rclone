@@ -3,8 +3,8 @@
 #
 # This builds the same files in the same way as the upstream project. The
 # matrix and the install steps are from build.yml and the release steps from
-# RELEASE.md. The differences are that the files go straight to a GitHub
-# release and that the checksums are not signed.
+# RELEASE.md. The differences are that there are no macOS builds, that the
+# files go straight to a GitHub release and that the checksums are not signed.
 
 name: fork-release
 
@@ -88,21 +88,18 @@ jobs:
             os: ubuntu-latest
             build_flags: '-include "^linux/" -tags cmount'
 
-          - job_name: mac_amd64
-            os: macos-latest
-            build_flags: '-include "^darwin/amd64" -cgo -tags cmount'
-
-          - job_name: mac_arm64
-            os: macos-latest
-            build_flags: '-include "^darwin/arm64" -cgo -macos-arch arm64 -cgo-cflags=-I/usr/local/include -cgo-ldflags=-L/usr/local/lib -tags cmount'
-
           - job_name: windows
             os: windows-latest
             build_flags: '-include "^windows/" -tags cmount -buildmode exe'
 
-          - job_name: other_os
+          # Split in two to be faster, everything new ends up in the second one
+          - job_name: other_os_1
             os: ubuntu-latest
-            build_flags: '-exclude "^(windows/|darwin/|linux/)"'
+            build_flags: '-include "^(freebsd|plan9|aix)/"'
+
+          - job_name: other_os_2
+            os: ubuntu-latest
+            build_flags: '-exclude "^(windows|darwin|linux|freebsd|plan9|aix)/"'
 
     name: ${{ matrix.job_name }}
     runs-on: ${{ matrix.os }}
@@ -125,19 +122,6 @@ jobs:
       - name: Install nfpm
         run: make release_dep_linux
         if: matrix.job_name == 'linux'
-
-      - name: Install Libraries on macOS
-        run: |
-          unset HOMEBREW_NO_INSTALL_FROM_API
-          # brew untap fails if the tap isn't installed, which varies between runner images
-          for tap in homebrew/core homebrew/cask aws/tap; do
-            if brew tap | grep -qx "$tap"; then
-              brew untap --force "$tap"
-            fi
-          done
-          brew update
-          brew install --cask macfuse
-        if: matrix.os == 'macos-latest'
 
       - name: Install Libraries on Windows
         shell: powershell
@@ -202,7 +186,7 @@ jobs:
 
           Only reading from Fusion Team has been tested with the real service. Uploading, renaming and deleting, and everything in Autodesk Docs, has only been tested with a simulated server.
 
-          The packages and checksums are not signed. Please don't report problems with this build to the rclone project.
+          There are no builds for macOS. The packages and checksums are not signed. Please don't report problems with this build to the rclone project.
           EOF
           gh release create "$TAG" --draft --prerelease --verify-tag --title "rclone $TAG" --notes-file notes.md
           gh release upload "$TAG" build/*

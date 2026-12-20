@@ -428,6 +428,9 @@ backends:
    fastlist: false
    ignoretests:
      - cmd/gitannex
+ - backend:  "autodesk"
+   remote:   "TestAutodesk:"
+   fastlist: false
  - backend:  "box"
    remote:   "TestBox:"
    fastlist: false

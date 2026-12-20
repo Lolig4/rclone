@@ -33,6 +33,7 @@ See the following for detailed instructions for
 - [Alias](/alias/)
 - [Archive](/archive/)
 - [Amazon S3](/s3/)
+- [Autodesk](/autodesk/)
 - [Backblaze B2](/b2/)
 - [Box](/box/)
 - [Chunker](/chunker/) - transparently splits large files for other remotes

@@ -34,6 +34,7 @@ docs = [
     "alias.md",
     "s3.md",
     "archive.md",
+    "autodesk.md",
     "b2.md",
     "box.md",
     "cache.md",

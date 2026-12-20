@@ -1,0 +1,28 @@
+backend: autodesk
+name: Autodesk
+tier: Tier 4
+maintainers: External
+features_score: 5
+integration_tests: Unknown
+data_integrity: Hash
+performance: Unknown
+adoption: Rare
+docs: Full
+security: Unknown
+virtual: false
+remote: 'TestAutodesk:'
+features:
+- CanHaveEmptyDirectories
+- Copy
+- DirCacheFlush
+- DirMove
+- ListP
+- Move
+- OpenChunkWriter
+- Purge
+- PutStream
+- ReadMimeType
+- SlowHash
+hashes:
+- sha1
+precision: 3153600000000000000

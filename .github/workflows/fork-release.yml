@@ -1,0 +1,209 @@
+---
+# Release builds for this fork
+#
+# This builds the same files in the same way as the upstream project. The
+# matrix and the install steps are from build.yml and the release steps from
+# RELEASE.md. The differences are that the files go straight to a GitHub
+# release and that the checksums are not signed.
+
+name: fork-release
+
+on:
+  push:
+    tags:
+      - 'v*-autodesk*'
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ github.ref_name }}
+
+jobs:
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '~1.27.5'
+          check-latest: true
+          cache: false
+
+      - name: Test the backend
+        run: |
+          go vet ./backend/autodesk/... ./backend/all
+          go test -race ./backend/autodesk/...
+
+  docs:
+    name: docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Install Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '~1.27.5'
+          check-latest: true
+          cache: false
+
+      - name: Make the manual
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pandoc
+          make doc
+          grep -q autodesk-client-id rclone.1
+
+      - name: Upload the manual
+        uses: actions/upload-artifact@v7
+        with:
+          name: manual
+          path: |
+            MANUAL.html
+            MANUAL.txt
+            rclone.1
+          if-no-files-found: error
+
+  build:
+    needs: docs
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - job_name: linux
+            os: ubuntu-latest
+            build_flags: '-include "^linux/" -tags cmount'
+
+          - job_name: mac_amd64
+            os: macos-latest
+            build_flags: '-include "^darwin/amd64" -cgo -tags cmount'
+
+          - job_name: mac_arm64
+            os: macos-latest
+            build_flags: '-include "^darwin/arm64" -cgo -macos-arch arm64 -cgo-cflags=-I/usr/local/include -cgo-ldflags=-L/usr/local/lib -tags cmount'
+
+          - job_name: windows
+            os: windows-latest
+            build_flags: '-include "^windows/" -tags cmount -buildmode exe'
+
+          - job_name: other_os
+            os: ubuntu-latest
+            build_flags: '-exclude "^(windows/|darwin/|linux/)"'
+
+    name: ${{ matrix.job_name }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '~1.27.5'
+          check-latest: true
+          cache: false
+
+      - name: Download the manual
+        uses: actions/download-artifact@v8
+        with:
+          name: manual
+
+      - name: Install nfpm
+        run: make release_dep_linux
+        if: matrix.job_name == 'linux'
+
+      - name: Install Libraries on macOS
+        run: |
+          unset HOMEBREW_NO_INSTALL_FROM_API
+          # brew untap fails if the tap isn't installed, which varies between runner images
+          for tap in homebrew/core homebrew/cask aws/tap; do
+            if brew tap | grep -qx "$tap"; then
+              brew untap --force "$tap"
+            fi
+          done
+          brew update
+          brew install --cask macfuse
+        if: matrix.os == 'macos-latest'
+
+      - name: Install Libraries on Windows
+        shell: powershell
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          choco install -y winfsp zip
+          echo "CPATH=C:\Program Files\WinFsp\inc\fuse;C:\Program Files (x86)\WinFsp\inc\fuse" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+        if: matrix.os == 'windows-latest'
+
+      - name: Build
+        run: go run bin/cross-compile.go ${{ matrix.build_flags }} "$TAG"
+
+      - name: Upload the files
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-${{ matrix.job_name }}
+          path: build/rclone-v*
+          if-no-files-found: error
+
+  release:
+    needs: [test, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '~1.27.5'
+          check-latest: true
+          cache: false
+
+      - name: Download the files
+        uses: actions/download-artifact@v8
+        with:
+          pattern: build-*
+          path: build
+          merge-multiple: true
+
+      - name: Make tarballs and checksums
+        run: |
+          make tarball vendorball TAG="$TAG"
+          cd build
+          md5sum rclone-v* > MD5SUMS
+          sha1sum rclone-v* > SHA1SUMS
+          sha256sum rclone-v* > SHA256SUMS
+          echo "rclone $TAG" > version.txt
+          ls -l
+
+      - name: Make the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<EOF
+          Unofficial build of [rclone](https://rclone.org/) with an added backend for Autodesk Fusion Team and Autodesk Docs. It is based on the development version of rclone, not on a stable release.
+
+          See [the documentation](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/content/autodesk.md) for how to set it up and for its limitations.
+
+          Only reading from Fusion Team has been tested with the real service. Uploading, renaming and deleting, and everything in Autodesk Docs, has only been tested with a simulated server.
+
+          The packages and checksums are not signed. Please don't report problems with this build to the rclone project.
+          EOF
+          gh release create "$TAG" --draft --prerelease --verify-tag --title "rclone $TAG" --notes-file notes.md
+          gh release upload "$TAG" build/*
+          gh release edit "$TAG" --draft=false
